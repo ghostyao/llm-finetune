@@ -1,0 +1,99 @@
+# ============================================================
+# Model — Llama 3.1 8B Instruct
+# Best choice for DGX Spark (128GB unified memory):
+#   - State-of-the-art 8B model from Meta
+#   - Instruction-tuned base makes fine-tuning faster
+#   - QLoRA 4-bit uses ~6GB VRAM, leaves room for large batches
+#   - Well supported by PEFT / TRL / HuggingFace ecosystem
+# ============================================================
+model:
+  name: "meta-llama/Meta-Llama-3.1-8B-Instruct"
+  # Alternatives (uncomment to switch):
+  # name: "mistralai/Mistral-7B-Instruct-v0.3"   # Great general-purpose 7B
+  # name: "Qwen/Qwen2.5-7B-Instruct"             # Strong multilingual/code
+  # name: "google/gemma-2-9b-it"                 # Google Gemma 2 9B
+  torch_dtype: "bfloat16"      # BF16 — best on Blackwell GPUs
+  trust_remote_code: true
+
+# ============================================================
+# QLoRA settings (4-bit quantization + LoRA adapters)
+# Switch to LoRA by setting use_4bit: false
+# ============================================================
+qlora:
+  use_4bit: true               # false = standard LoRA (fp16/bf16)
+  bnb_4bit_quant_type: "nf4"  # NormalFloat4 — best quality for QLoRA
+  bnb_4bit_compute_dtype: "bfloat16"
+  use_nested_quant: true       # Double quantization — saves ~0.4 bits/param
+
+lora:
+  r: 16                        # Rank — higher = more params, more capacity
+  lora_alpha: 32               # Scaling factor (typically 2x rank)
+  lora_dropout: 0.05
+  bias: "none"
+  task_type: "CAUSAL_LM"
+  target_modules:              # Llama attention + MLP layers
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+
+# ============================================================
+# Dataset
+# ============================================================
+dataset:
+  # Choose ONE by uncommenting:
+  name: "tatsu-lab/alpaca"          # 52K instruction-following (general purpose)
+  # name: "databricks/databricks-dolly-15k"   # 15K diverse instructions
+  # name: "OpenAssistant/oasst2"              # Multi-turn conversations
+  # name: "HuggingFaceH4/ultrachat_200k"      # 200K multi-turn chat
+  # name: "iamtarun/python_code_instructions_18k_alpaca"  # Code-focused
+
+  split_train: "train"
+  split_eval: "validation"        # some datasets use "test" — adjust if needed
+  max_samples: null               # null = use full dataset; set e.g. 5000 for quick test
+  text_column: "text"             # column name after formatting
+  max_seq_length: 2048
+
+# ============================================================
+# Training hyperparameters
+# ============================================================
+training:
+  output_dir: "./outputs/llama3-lora-finetuned"
+  num_train_epochs: 3
+  per_device_train_batch_size: 4
+  per_device_eval_batch_size: 4
+  gradient_accumulation_steps: 4   # effective batch = 4 * 4 = 16
+  learning_rate: 2.0e-4
+  lr_scheduler_type: "cosine"
+  warmup_ratio: 0.05
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  fp16: false
+  bf16: true                        # Blackwell GB10 supports BF16 natively
+  logging_steps: 10
+  eval_strategy: "steps"
+  eval_steps: 100
+  save_strategy: "steps"
+  save_steps: 100
+  save_total_limit: 3
+  load_best_model_at_end: true
+  metric_for_best_model: "eval_loss"
+  report_to: "tensorboard"          # change to "wandb" if using W&B
+  dataloader_num_workers: 4
+  seed: 42
+
+# ============================================================
+# Evaluation / comparison
+# ============================================================
+evaluation:
+  metrics:
+    - "perplexity"
+    - "rouge"
+    - "bleu"
+  num_samples: 100                  # number of test prompts for comparison
+  max_new_tokens: 256
+  temperature: 0.7
+  do_sample: true

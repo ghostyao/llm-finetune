@@ -1,0 +1,65 @@
+[build-system]
+requires = ["setuptools>=77.0.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llm-finetune"
+version = "0.1.0"
+description = "LoRA/QLoRA fine-tuning of open source LLMs on custom datasets"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    # Core training stack
+    "torch>=2.3.0",
+    "transformers>=4.45.0",
+    "datasets>=2.20.0",
+    "peft>=0.12.0",           # LoRA / QLoRA
+    "trl>=0.11.0",            # SFTTrainer
+    "accelerate>=0.34.0",
+    "bitsandbytes>=0.43.0",   # 4-bit / 8-bit quantization for QLoRA
+
+    # Tokenizer & data
+    "sentencepiece",
+    "protobuf",
+    "tokenizers>=0.20.0",
+
+    # Evaluation
+    "evaluate>=0.4.0",
+    "rouge-score",
+    "nltk",
+    "sacrebleu",
+
+    # Utilities
+    "huggingface-hub>=0.24.0",
+    "wandb",                  # experiment tracking (optional, can skip login)
+    "tensorboard",
+    "numpy",
+    "pandas",
+    "tqdm",
+    "pyyaml",
+    "rich",                   # pretty console output
+]
+
+[project.optional-dependencies]
+dev = [
+    "ipykernel",
+    "jupyter",
+    "matplotlib",
+    "seaborn",
+]
+
+[project.scripts]
+finetune   = "src.train:main"
+evaluate   = "src.evaluate:main"
+compare    = "src.compare:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
+
+[tool.uv]
+dev-dependencies = [
+    "ipykernel",
+    "jupyter",
+    "matplotlib",
+    "seaborn",
+]
