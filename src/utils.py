@@ -1,11 +1,15 @@
 """Shared utilities: config loading, prompt formatting, logging."""
 
 import logging
+import os
 import yaml
 from pathlib import Path
 from types import SimpleNamespace
 
 import torch
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).parent.parent / ".env")
 
 
 def load_config(path: str) -> SimpleNamespace:

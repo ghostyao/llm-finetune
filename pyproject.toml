@@ -12,31 +12,29 @@ dependencies = [
     "torch>=2.3.0",
     "transformers>=4.45.0",
     "datasets>=2.20.0",
-    "peft>=0.12.0",           # LoRA / QLoRA
-    "trl>=0.11.0",            # SFTTrainer
+    "peft>=0.12.0", # LoRA / QLoRA
+    "trl>=0.11.0", # SFTTrainer
     "accelerate>=0.34.0",
-    "bitsandbytes>=0.43.0",   # 4-bit / 8-bit quantization for QLoRA
-
+    "bitsandbytes>=0.43.0", # 4-bit / 8-bit quantization for QLoRA
     # Tokenizer & data
     "sentencepiece",
     "protobuf",
     "tokenizers>=0.20.0",
-
     # Evaluation
     "evaluate>=0.4.0",
     "rouge-score",
     "nltk",
     "sacrebleu",
-
     # Utilities
     "huggingface-hub>=0.24.0",
-    "wandb",                  # experiment tracking (optional, can skip login)
+    "wandb", # experiment tracking (optional, can skip login)
     "tensorboard",
     "numpy",
     "pandas",
     "tqdm",
     "pyyaml",
-    "rich",                   # pretty console output
+    "rich", # pretty console output
+    "python-dotenv>=1.2.2",
 ]
 
 [project.optional-dependencies]

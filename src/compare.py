@@ -12,8 +12,10 @@ Usage:
 
 import argparse
 import json
+import time
 from pathlib import Path
 
+import torch
 from rich.console import Console
 from rich.table import Table
 from rich import box
@@ -24,6 +26,86 @@ from datasets import load_dataset
 
 logger = get_logger(__name__)
 console = Console()
+
+
+def get_param_count(model) -> int:
+    return sum(p.numel() for p in model.parameters())
+
+
+def get_disk_size_mb(path: str) -> float | None:
+    p = Path(path)
+    if not p.exists():
+        return None
+    return sum(f.stat().st_size for f in p.rglob("*") if f.is_file()) / (1024 ** 2)
+
+
+def benchmark_tokens_per_sec(model, tokenizer, prompt: str, num_new_tokens: int = 50, runs: int = 3) -> float:
+    inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
+    with torch.no_grad():
+        model.generate(**inputs, max_new_tokens=10)  # warmup
+    times = []
+    for _ in range(runs):
+        start = time.perf_counter()
+        with torch.no_grad():
+            model.generate(**inputs, max_new_tokens=num_new_tokens)
+        times.append(time.perf_counter() - start)
+    return num_new_tokens / (sum(times) / runs)
+
+
+def get_adapter_param_count(finetuned_path: str) -> int | None:
+    """Count LoRA adapter params from saved weights without loading the full model."""
+    import safetensors.torch as st
+    adapter_file = Path(finetuned_path) / "adapter_model.safetensors"
+    bin_file = Path(finetuned_path) / "adapter_model.bin"
+    if adapter_file.exists():
+        weights = st.load_file(adapter_file)
+        return sum(t.numel() for t in weights.values())
+    if bin_file.exists():
+        weights = torch.load(bin_file, map_location="cpu")
+        return sum(t.numel() for t in weights.values())
+    return None
+
+
+def print_size_speed_table(
+    base_model, base_tokenizer, ft_model, ft_tokenizer,
+    finetuned_path: str, benchmark_prompt: str,
+):
+    base_total = get_param_count(base_model)
+    ft_total = get_param_count(ft_model)
+    ft_disk = get_disk_size_mb(finetuned_path)
+    adapter_params = get_adapter_param_count(finetuned_path)
+
+    console.print("\n[bold]Benchmarking inference speed...[/bold]")
+    base_tps = benchmark_tokens_per_sec(base_model, base_tokenizer, benchmark_prompt)
+    ft_tps = benchmark_tokens_per_sec(ft_model, ft_tokenizer, benchmark_prompt)
+
+    table = Table(title="Size & Speed Comparison", box=box.ROUNDED, show_lines=True)
+    table.add_column("Metric", style="cyan", no_wrap=True)
+    table.add_column("Base Model", style="yellow", justify="right")
+    table.add_column("Fine-tuned", style="green", justify="right")
+
+    table.add_row("Total params", f"{base_total / 1e9:.2f}B", f"{ft_total / 1e9:.2f}B")
+    table.add_row(
+        "LoRA adapter params",
+        "N/A",
+        f"{adapter_params / 1e6:.1f}M" if adapter_params is not None else "N/A",
+    )
+    table.add_row(
+        "Adapter disk size",
+        "N/A",
+        f"{ft_disk:.1f} MB" if ft_disk is not None else "N/A",
+    )
+    table.add_row("Inference speed", f"{base_tps:.1f} tok/s", f"{ft_tps:.1f} tok/s")
+
+    console.print(table)
+    return {
+        "base_total_params": base_total,
+        "ft_total_params": ft_total,
+        "ft_adapter_params": adapter_params,
+        "ft_adapter_disk_mb": ft_disk,
+        "base_tokens_per_sec": round(base_tps, 2),
+        "ft_tokens_per_sec": round(ft_tps, 2),
+    }
 
 
 def print_comparison_table(base_scores: dict, ft_scores: dict):
@@ -122,6 +204,10 @@ def main():
     ft_scores["perplexity"] = round(ft_ppl, 4)
 
     # ── Print results ─────────────────────────────────────────────────────────
+    size_speed = print_size_speed_table(
+        base_model, base_tokenizer, ft_model, ft_tokenizer,
+        args.finetuned_path, prompts[0],
+    )
     print_comparison_table(base_scores, ft_scores)
     print_response_comparison(prompts, base_responses, ft_responses, args.show_samples)
 
@@ -131,6 +217,7 @@ def main():
         "finetuned_model": args.finetuned_path,
         "dataset": cfg.dataset.name,
         "num_samples": n,
+        "size_and_speed": size_speed,
         "base_scores": base_scores,
         "finetuned_scores": ft_scores,
         "sample_responses": [

@@ -53,7 +53,7 @@ dataset:
 
   split_train: "train"
   split_eval: "validation"        # some datasets use "test" — adjust if needed
-  max_samples: null               # null = use full dataset; set e.g. 5000 for quick test
+  max_samples: 2000               # null = use full dataset; set e.g. 5000 for quick test
   text_column: "text"             # column name after formatting
   max_seq_length: 2048
 

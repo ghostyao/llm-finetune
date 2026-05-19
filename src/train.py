@@ -17,9 +17,8 @@ from transformers import (
     AutoModelForCausalLM,
     AutoTokenizer,
     BitsAndBytesConfig,
-    TrainingArguments,
 )
-from trl import SFTTrainer, DataCollatorForCompletionOnlyLM
+from trl import SFTConfig, SFTTrainer
 
 from src.utils import get_logger, get_formatter, load_config
 
@@ -48,7 +47,7 @@ def load_model_and_tokenizer(cfg):
     model = AutoModelForCausalLM.from_pretrained(
         model_name,
         quantization_config=bnb_config,
-        torch_dtype=torch_dtype if bnb_config is None else None,
+        dtype=torch_dtype if bnb_config is None else None,
         device_map="auto",
         trust_remote_code=cfg.model.trust_remote_code,
     )
@@ -113,7 +112,7 @@ def main():
 
     # ── Model + tokenizer ────────────────────────────────────────────────────
     model, tokenizer = load_model_and_tokenizer(cfg)
-    model, peft_config = apply_lora(model, cfg)
+    model, _ = apply_lora(model, cfg)
 
     # ── Dataset ──────────────────────────────────────────────────────────────
     dataset = load_and_prepare_dataset(cfg, tokenizer)
@@ -122,7 +121,9 @@ def main():
 
     # ── Training arguments ───────────────────────────────────────────────────
     t = cfg.training
-    training_args = TrainingArguments(
+    has_eval = eval_ds is not None
+    eval_strategy = t.eval_strategy if has_eval else "no"
+    training_args = SFTConfig(
         output_dir=t.output_dir,
         num_train_epochs=t.num_train_epochs,
         per_device_train_batch_size=t.per_device_train_batch_size,
@@ -136,16 +137,18 @@ def main():
         fp16=t.fp16,
         bf16=t.bf16,
         logging_steps=t.logging_steps,
-        eval_strategy=t.eval_strategy,
+        eval_strategy=eval_strategy,
         eval_steps=t.eval_steps,
         save_strategy=t.save_strategy,
         save_steps=t.save_steps,
         save_total_limit=t.save_total_limit,
-        load_best_model_at_end=t.load_best_model_at_end,
+        load_best_model_at_end=t.load_best_model_at_end and has_eval,
         metric_for_best_model=t.metric_for_best_model,
         report_to=t.report_to,
         dataloader_num_workers=t.dataloader_num_workers,
         seed=t.seed,
+        dataset_text_field=cfg.dataset.text_column,
+        max_length=cfg.dataset.max_seq_length,
     )
 
     # ── Trainer ──────────────────────────────────────────────────────────────
@@ -154,10 +157,7 @@ def main():
         args=training_args,
         train_dataset=train_ds,
         eval_dataset=eval_ds,
-        peft_config=peft_config,
-        tokenizer=tokenizer,
-        dataset_text_field=cfg.dataset.text_column,
-        max_seq_length=cfg.dataset.max_seq_length,
+        processing_class=tokenizer,
     )
 
     logger.info("Starting training...")
